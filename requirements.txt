@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+apify-client
+google-genai
+pydantic
+sqlalchemy
+psycopg2-binary
+python-dotenv
