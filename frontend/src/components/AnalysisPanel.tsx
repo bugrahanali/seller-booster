@@ -1,4 +1,5 @@
 import { dateTime, PRIORITY_CLASS, PRIORITY_LABEL } from '../format'
+import { useSession } from '../session'
 import type { Action, Analyses, AnalysisKind, Content, MarketAnalysis, Positioning as PositionData, PositioningAnalysis, ReviewAnalysis } from '../types'
 
 interface Props {
@@ -62,6 +63,7 @@ function Block(props: {
   children: React.ReactNode
 }) {
   const { title, subtitle, createdAt, loading, error, disabled, onGenerate, children } = props
+  const { readOnly } = useSession()
   const has = !!children && !loading
   return (
     <div className="card overflow-hidden">
@@ -76,9 +78,11 @@ function Block(props: {
             </p>
           </div>
         </div>
-        <button type="button" className="btn py-1.5 text-xs" disabled={loading || disabled} onClick={onGenerate}>
-          {loading ? 'Hazırlanıyor…' : has ? 'Yeniden üret' : 'Analiz üret'}
-        </button>
+        {!readOnly && (
+          <button type="button" className="btn py-1.5 text-xs" disabled={loading || disabled} onClick={onGenerate}>
+            {loading ? 'Hazırlanıyor…' : has ? 'Yeniden üret' : 'Analiz üret'}
+          </button>
+        )}
       </div>
       <div className="px-5 py-4">
         {error && <p className="mb-3 rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</p>}
@@ -96,7 +100,7 @@ function Block(props: {
         ) : has ? (
           children
         ) : (
-          !error && <p className="text-sm text-zinc-500">Henüz analiz yok.</p>
+          !error && <p className="text-sm text-zinc-500">{readOnly ? 'Bu konu için bu analiz henüz üretilmemiş.' : 'Henüz analiz yok.'}</p>
         )}
       </div>
     </div>

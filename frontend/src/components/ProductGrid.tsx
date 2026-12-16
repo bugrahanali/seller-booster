@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { compact, FLAG_LABEL, money, num, pct, platform, relative, sellerLabel, usd } from '../format'
+import { useSession } from '../session'
 import type { Content, DeepenOptions, Estimate, ProductChange, TopicProduct as Product } from '../types'
 
 type Sort = 'default' | 'price_asc' | 'price_desc' | 'rating' | 'reviews'
@@ -18,6 +19,8 @@ interface Props {
 }
 
 export function ProductGrid({ topicId, products, content, changes, supportsReviews, deepening, onOpen, onDeepen, onExclude }: Props) {
+  // Seçim sadece "derinleştir" ve "konudan çıkar" için var; ikisi de demo hesabında kapalı.
+  const { readOnly } = useSession()
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [sort, setSort] = useState<Sort>('default')
   const [filter, setFilter] = useState('')
@@ -77,10 +80,12 @@ export function ProductGrid({ topicId, products, content, changes, supportsRevie
             <option value="rating">Puan</option>
             <option value="reviews">Yorum sayısı</option>
           </select>
-          <button type="button" className="btn py-1.5 text-xs" onClick={() =>
-            setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((p) => p.product_id)))}>
-            {selected.size === shown.length && shown.length ? 'Seçimi kaldır' : 'Tümünü seç'}
-          </button>
+          {!readOnly && (
+            <button type="button" className="btn py-1.5 text-xs" onClick={() =>
+              setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((p) => p.product_id)))}>
+              {selected.size === shown.length && shown.length ? 'Seçimi kaldır' : 'Tümünü seç'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -99,7 +104,7 @@ export function ProductGrid({ topicId, products, content, changes, supportsRevie
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {shown.map((p) => (
           <ProductCard key={p.product_id} p={p} selected={selected.has(p.product_id)} counts={counts.get(p.product_id)}
-            change={changes?.[String(p.product_id)]} onToggle={() => toggle(p.product_id)} onOpen={() => onOpen(p)} />
+            change={changes?.[String(p.product_id)]} onToggle={readOnly ? undefined : () => toggle(p.product_id)} onOpen={() => onOpen(p)} />
         ))}
       </div>
     </section>
@@ -111,7 +116,8 @@ function ProductCard(props: {
   selected: boolean
   counts?: { review: number; qna: number }
   change?: ProductChange
-  onToggle: () => void
+  /** Verilmezse kartta seçim kutusu çıkmaz (demo). */
+  onToggle?: () => void
   onOpen: () => void
 }) {
   const { p, selected, counts, change, onToggle, onOpen } = props
@@ -130,9 +136,11 @@ function ProductCard(props: {
         selected ? 'ring-2 ring-indigo-500' : ''
       } ${p.is_mine ? 'border-indigo-400 dark:border-indigo-500/60' : ''}`}
     >
-      <label className="absolute left-2 top-2 z-10 grid h-6 w-6 cursor-pointer place-items-center rounded-md bg-white/90 shadow-sm dark:bg-zinc-900/90">
-        <input type="checkbox" checked={selected} onChange={onToggle} className="accent-indigo-600" aria-label="Ürünü seç" />
-      </label>
+      {onToggle && (
+        <label className="absolute left-2 top-2 z-10 grid h-6 w-6 cursor-pointer place-items-center rounded-md bg-white/90 shadow-sm dark:bg-zinc-900/90">
+          <input type="checkbox" checked={selected} onChange={onToggle} className="accent-indigo-600" aria-label="Ürünü seç" />
+        </label>
+      )}
       {p.is_mine && (
         <span className="chip absolute right-2 top-2 z-10 bg-indigo-600 text-white">Senin ürünün</span>
       )}
