@@ -7,24 +7,48 @@ import time
 import uuid
 from dataclasses import asdict, fields
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import analyzer
 import apify_runner
+import auth
 import db
 import stats
 import topics as topics_mod
 from marketplaces import ordered_marketplaces
 
-app = FastAPI(title="Seller Booster")
+# Giriş gerektirmeyen API yolları. Geri kalan her /api isteği oturum ister.
+PUBLIC_PATHS = {"/api/auth/login", "/api/auth/demo", "/api/auth/logout", "/api/health"}
+
+
+def auth_guard(request: Request) -> None:
+    """Her uç noktadan önce çalışır. Kural tek yerde:
+    - oturum yoksa 401,
+    - okuma (GET) herkese açık, veri değiştiren ya da para harcayan istek (POST/PATCH/DELETE) sadece admin.
+    Yeni bir uç nokta eklendiğinde varsayılan olarak korunur; ayrıca işaretlemek gerekmez."""
+    path = request.url.path
+    if not path.startswith("/api/") or path in PUBLIC_PATHS:
+        return
+    user = auth.read_token(request.cookies.get(auth.COOKIE_NAME))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Oturum yok ya da süresi doldu. Tekrar giriş yap.")
+    if request.method in auth.WRITE_METHODS and user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Demo hesabında bu işlem kapalı.")
+    request.state.user = user
+
+
+app = FastAPI(title="Seller Booster", dependencies=[Depends(auth_guard)])
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -370,6 +394,53 @@ def _refresh_worker(job: dict, topic_id: int, batches: list[apify_runner.ScrapeO
         _update(job, status="error", error=str(e), message="Hata")
 
 
+# ---------------------------------------------------------------- giriş
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+@app.get("/api/health")
+def health():
+    """Barındırma servisinin "sunucu ayakta mı" kontrolü. Veritabanına dokunmaz."""
+    return {"ok": True}
+
+
+@app.post("/api/auth/login")
+def login(req: LoginRequest, response: Response):
+    username = req.username.strip()
+    auth.check_login_allowed(username)
+    user = db.get_user(username)
+    # Kullanıcı yoksa da sahte bir özetle aynı hesap yapılır, cevap süresi ele vermesin.
+    ok = auth.verify_password(req.password, user["password_hash"] if user else auth.dummy_hash())
+    if not user or not ok or user["role"] not in auth.ROLES:
+        auth.record_failure(username)
+        raise HTTPException(status_code=401, detail="Kullanıcı adı ya da şifre hatalı.")
+    auth.clear_failures(username)
+    auth.set_session_cookie(response, user["username"], user["role"])
+    return {"username": user["username"], "role": user["role"]}
+
+
+@app.post("/api/auth/demo")
+def demo_login(response: Response):
+    if not auth.DEMO_ENABLED:
+        raise HTTPException(status_code=404, detail="Demo girişi kapalı.")
+    auth.set_session_cookie(response, "demo", "demo")
+    return {"username": "demo", "role": "demo"}
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    auth.clear_session_cookie(response)
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    return request.state.user
+
+
 # ---------------------------------------------------------------- uç noktalar
 
 @app.get("/api/meta")
@@ -557,3 +628,23 @@ def delete_run(run_id: int):
 @app.get("/api/products/{product_id}/history")
 def history(product_id: int):
     return db.get_price_history(product_id)
+
+
+# ---------------------------------------------------------------- ön yüz (canlıda)
+# `npm run build` çıktısı varsa ön yüzü de bu sunucu verir: tek adres, tek servis.
+# Yerelde geliştirirken dist yoktur, ön yüzü Vite (5173) verir.
+
+_DIST = Path(__file__).resolve().parent / "frontend" / "dist"
+
+if _DIST.is_dir():
+    app.mount("/assets", StaticFiles(directory=_DIST / "assets"), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Bulunamadı.")
+        candidate = (_DIST / full_path).resolve()
+        if full_path and candidate.is_file() and _DIST in candidate.parents:
+            return FileResponse(candidate)
+        # /konu/3 gibi ön yüz yolları: React Router karşılasın diye index.html
+        return FileResponse(_DIST / "index.html")

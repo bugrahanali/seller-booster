@@ -153,6 +153,19 @@ class TopicExclusion(Base):
     created_at = Column(DateTime, default=_now)
 
 
+class User(Base):
+    """Giriş yapabilen kullanıcılar. Şifre değil, şifrenin özeti saklanır (auth.hash_password).
+    Demo oturumunun burada kaydı yok; o salt okunur ve auth.py'de tanımlı."""
+
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String, unique=True, nullable=False)
+    password_hash = Column(String, nullable=False)
+    role = Column(String, nullable=False, default="admin")
+    created_at = Column(DateTime, default=_now)
+
+
 _MIGRATIONS = [
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS image_url VARCHAR",
     "ALTER TABLE products ADD COLUMN IF NOT EXISTS external_id VARCHAR",
@@ -207,12 +220,18 @@ def get_engine():
             url = os.environ.get("DATABASE_URL")
             if not url:
                 raise RuntimeError("DATABASE_URL ayarlanmamış (.env dosyasını kontrol et).")
-            # topic_detail 7 sorguyu paralel atar; havuz bunları kalıcı tutsun ki her istekte yeni bağlantı açılmasın
-            engine = create_engine(url, pool_recycle=240, pool_size=8, max_overflow=4)
-            Base.metadata.create_all(engine)
-            with engine.begin() as conn:
-                for stmt in _pending_migrations(conn):
-                    conn.execute(text(stmt))
+            if url.startswith("sqlite"):
+                # Sadece yerel deneme için (Supabase'e bağlanmadan). Boş veritabanında create_all
+                # tüm sütunları zaten oluşturur, Postgres'e özel geçişlere gerek kalmaz.
+                engine = create_engine(url, connect_args={"check_same_thread": False})
+                Base.metadata.create_all(engine)
+            else:
+                # topic_detail 7 sorguyu paralel atar; havuz bunları kalıcı tutsun ki her istekte yeni bağlantı açılmasın
+                engine = create_engine(url, pool_recycle=240, pool_size=8, max_overflow=4)
+                Base.metadata.create_all(engine)
+                with engine.begin() as conn:
+                    for stmt in _pending_migrations(conn):
+                        conn.execute(text(stmt))
             _engine = engine
     return _engine
 
@@ -956,3 +975,28 @@ def backfill_topics() -> dict:
                 child.topic_id = parent.topic_id
         session.commit()
     return {"assigned": len(pending)}
+
+
+# ---------------------------------------------------------------- kullanıcılar
+
+def get_user(username: str) -> dict | None:
+    """Kullanıcı adı büyük/küçük harf duyarsız aranır."""
+    with Session(get_engine()) as session:
+        user = session.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
+        if user is None:
+            return None
+        return {"id": user.id, "username": user.username, "password_hash": user.password_hash, "role": user.role}
+
+
+def upsert_user(username: str, password_hash: str, role: str = "admin") -> bool:
+    """Kullanıcı yoksa oluşturur (True), varsa şifresini ve rolünü günceller (False)."""
+    with Session(get_engine()) as session:
+        user = session.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
+        created = user is None
+        if created:
+            user = User(username=username.strip())
+            session.add(user)
+        user.password_hash = password_hash
+        user.role = role
+        session.commit()
+        return created

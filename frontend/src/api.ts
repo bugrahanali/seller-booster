@@ -12,11 +12,17 @@ import type {
   TopicSummary,
 } from './types'
 
+export type SessionUser = { username: string; role: 'admin' | 'demo' }
+
+/** Oturum düşünce (süre doldu, çıkış yapıldı) App bu olayı dinleyip giriş ekranına döner. */
+export const UNAUTHORIZED_EVENT = 'sb:unauthorized'
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   })
+  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
   if (!res.ok) {
     let message = `İstek başarısız (${res.status})`
     try {
@@ -44,6 +50,13 @@ export type HistoryPoint = {
   stock_status: string | null
   source: string
   topic: string | null
+}
+
+export const authApi = {
+  me: () => request<SessionUser>('/auth/me'),
+  login: (username: string, password: string) => post<SessionUser>('/auth/login', { username, password }),
+  demo: () => post<SessionUser>('/auth/demo', {}),
+  logout: () => post<{ ok: boolean }>('/auth/logout', {}),
 }
 
 export const api = {

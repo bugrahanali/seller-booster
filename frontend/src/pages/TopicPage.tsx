@@ -10,6 +10,7 @@ import { ProductGrid } from '../components/ProductGrid'
 import { ProductModal } from '../components/ProductModal'
 import { JobBar, type Notice, NoticeBar } from '../components/Status'
 import { dateTime, money, platform, platformKeyLabel, relative, usd } from '../format'
+import { useSession } from '../session'
 import type { AnalysisKind, DeepenOptions, DeletePreview, Estimate, Job, Meta, TopicDetail, TopicProduct, TopicSummary } from '../types'
 
 const REVIEW_SITES = new Set(['www.trendyol.com', 'www.hepsiburada.com'])
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function TopicPage({ topicId, meta, topics, onTopicsChanged }: Props) {
+  const { readOnly } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
   const [platform, setPlatform] = useState<string | null>(null)
@@ -153,18 +155,20 @@ export function TopicPage({ topicId, meta, topics, onTopicsChanged }: Props) {
               </span>
             </div>
           </div>
-          <div className="flex gap-2">
-            <button type="button" className="btn text-zinc-600 dark:text-zinc-300"
-              title="Kelimeyi ya da linki değiştirerek bu konuya yeni bir tarama ekle"
-              onClick={() => navigate('/yeni', { state: { topic: { id: data.id, name: data.name } } })}>
-              Bu konuda farklı arama yap
-            </button>
-            <button type="button" className="btn-primary" disabled={!!job}
-              title="Bu konudaki aramaları aynı ayarlarla yeniden tara"
-              onClick={() => planRefresh(false)}>
-              Aynı aramaları tekrar tara
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="flex gap-2">
+              <button type="button" className="btn text-zinc-600 dark:text-zinc-300"
+                title="Kelimeyi ya da linki değiştirerek bu konuya yeni bir tarama ekle"
+                onClick={() => navigate('/yeni', { state: { topic: { id: data.id, name: data.name } } })}>
+                Bu konuda farklı arama yap
+              </button>
+              <button type="button" className="btn-primary" disabled={!!job}
+                title="Bu konudaki aramaları aynı ayarlarla yeniden tara"
+                onClick={() => planRefresh(false)}>
+                Aynı aramaları tekrar tara
+              </button>
+            </div>
+          )}
         </div>
 
         {refreshPlan && (
@@ -230,11 +234,13 @@ export function TopicPage({ topicId, meta, topics, onTopicsChanged }: Props) {
           load()
         }
       }} />
-      <TopicSettings data={data} topics={topics} onChanged={(target) => {
-        onTopicsChanged()
-        if (target && target !== topicId) navigate(`/konu/${target}`)
-        else load()
-      }} />
+      {!readOnly && (
+        <TopicSettings data={data} topics={topics} onChanged={(target) => {
+          onTopicsChanged()
+          if (target && target !== topicId) navigate(`/konu/${target}`)
+          else load()
+        }} />
+      )}
 
       {open && <ProductModal product={open} content={data.content} onClose={closeModal} />}
     </div>
@@ -258,6 +264,7 @@ function runPlatform(r: TopicDetail['runs'][number]): string {
 }
 
 function RunHistory({ data, onDeleted }: { data: TopicDetail; onDeleted: (topicDeleted: boolean, text: string) => void }) {
+  const { readOnly } = useSession()
   const [openList, setOpenList] = useState(false)
   const [preview, setPreview] = useState<DeletePreview | null>(null)
   const [busy, setBusy] = useState(false)
@@ -290,7 +297,7 @@ function RunHistory({ data, onDeleted }: { data: TopicDetail; onDeleted: (topicD
     <section className="card p-5">
       <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpenList(!openList)}>
         <h2 className="text-sm font-semibold">Tarama geçmişi ({data.runs.length})</h2>
-        <span className="text-xs text-zinc-500">{openList ? 'Gizle' : 'Göster · yanlış taramayı buradan silebilirsin'}</span>
+        <span className="text-xs text-zinc-500">{openList ? 'Gizle' : readOnly ? 'Göster' : 'Göster · yanlış taramayı buradan silebilirsin'}</span>
       </button>
       {openList && (
         <>
@@ -307,8 +314,10 @@ function RunHistory({ data, onDeleted }: { data: TopicDetail; onDeleted: (topicD
                   </span>
                   <span className="flex items-center gap-3 text-zinc-500">
                     {r.product_count} ürün · <span className={r.new_count ? 'text-emerald-600 dark:text-emerald-400' : ''}>{r.new_count} yeni</span> · {relative(r.created_at)}
-                    <button type="button" className="text-xs text-rose-600 hover:underline dark:text-rose-400"
-                      disabled={busy} onClick={() => ask(r.id)}>Sil</button>
+                    {!readOnly && (
+                      <button type="button" className="text-xs text-rose-600 hover:underline dark:text-rose-400"
+                        disabled={busy} onClick={() => ask(r.id)}>Sil</button>
+                    )}
                   </span>
                 </div>
                 {preview?.run_id === r.id && (
@@ -339,6 +348,7 @@ function RunHistory({ data, onDeleted }: { data: TopicDetail; onDeleted: (topicD
 }
 
 function ExcludedList({ data, onRestore }: { data: TopicDetail; onRestore: (ids: number[]) => void }) {
+  const { readOnly } = useSession()
   const [openList, setOpenList] = useState(false)
   if (!data.excluded.length) return null
   return (
@@ -353,12 +363,16 @@ function ExcludedList({ data, onRestore }: { data: TopicDetail; onRestore: (ids:
             {data.excluded.map((p) => (
               <li key={p.product_id} className="flex items-center justify-between gap-2 py-1.5">
                 <span className="truncate">{p.name} <span className="text-xs text-zinc-500">· {platform(p.marketplace)} · {money(p.price, p.currency)}</span></span>
-                <button type="button" className="shrink-0 text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => onRestore([p.product_id])}>Geri al</button>
+                {!readOnly && (
+                  <button type="button" className="shrink-0 text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => onRestore([p.product_id])}>Geri al</button>
+                )}
               </li>
             ))}
           </ul>
-          <button type="button" className="mt-2 text-xs text-indigo-600 hover:underline dark:text-indigo-400"
-            onClick={() => onRestore(data.excluded.map((p) => p.product_id))}>Tümünü geri al</button>
+          {!readOnly && (
+            <button type="button" className="mt-2 text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+              onClick={() => onRestore(data.excluded.map((p) => p.product_id))}>Tümünü geri al</button>
+          )}
         </>
       )}
     </section>

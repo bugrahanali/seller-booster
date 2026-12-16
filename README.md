@@ -13,6 +13,7 @@ Python'da hesaplar ve Gemini ile "kıdemli pazarlama stratejisti" gözünden yor
   AI sayı hesaplamaz; buradaki sayıları yorumlar.
 - `analyzer.py` — Gemini; pazar analizi, konumlandırma, yorum madenciliği (JSON şemalı).
 - `db.py` — Supabase Postgres; tablolar ve basit geçişler ilk bağlantıda otomatik.
+- `auth.py` — şifre özeti, JWT oturum çerezi, hatalı giriş sınırı.
 - `frontend/` — Vite + React + TypeScript + Tailwind + Recharts.
 
 ## Aktörler
@@ -67,6 +68,19 @@ göre ne değişti" paneli fiyatı/satıcısı/stoğu değişen, yeni giren ve l
 gösterir; değişiklik yoksa "değişiklik yok" der. Aynı arama son 6 saatte yapıldıysa kayıtlı
 sonuç önerilir.
 
+## Giriş ve roller
+
+- **admin**: `users` tablosunda durur, her şeyi yapar. Oluşturmak ya da şifresini değiştirmek için:
+  `venv/Scripts/python scripts/create_admin.py <kullanıcı_adı>` (şifre gizli sorulur, en az 10 karakter,
+  veritabanına sadece PBKDF2-SHA256 özeti yazılır).
+- **demo**: giriş ekranındaki "Demo olarak gir". Veritabanında kaydı yok; mevcut konuları, grafikleri ve
+  AI analizlerini görür. Tarama, AI analizi üretme, silme ve düzenleme kapalı.
+
+Kural tek yerde (`api.py` → `auth_guard`, tüm uç noktalardan önce çalışır): oturum yoksa 401;
+GET herkese açık; POST/PATCH/DELETE sadece admin, değilse 403. Yeni eklenen uç nokta da varsayılan olarak korunur.
+Oturum HttpOnly + SameSite=Lax çerezde, 7 gün geçerli JWT. Hatalı girişte kullanıcı adı başına
+10 dakikada 5 deneme sınırı var.
+
 ## Kurulum
 
 ```bash
@@ -91,9 +105,24 @@ cd frontend && npm run dev
 
 Arayüz: http://localhost:5173
 
+Supabase olmadan yerel deneme: `DATABASE_URL=sqlite:///deneme.db` (boş veritabanı, tablolar otomatik açılır).
+
+## Canlıya alma (Render, ücretsiz)
+
+Tek servis: `Dockerfile` önce ön yüzü derler, sonra FastAPI hem `/api` uç noktalarını hem de derlenmiş
+React dosyalarını verir. `render.yaml` Blueprint'i servisi ücretsiz planda tanımlar.
+
+1. Render → New → Blueprint → bu GitHub deposu.
+2. Sorulan gizli değerleri gir: `DATABASE_URL` (Supabase Session pooler), `APIFY_API_TOKEN`, `GEMINI_API_KEY`.
+   `JWT_SECRET` Render tarafından üretilir.
+3. Yerelden admin oluştur: `venv/Scripts/python scripts/create_admin.py <kullanıcı_adı>`.
+
+Ücretsiz plan 15 dakika istek gelmezse servisi uyutur; sonraki ilk açılış yaklaşık 1 dakika sürer.
+Supabase ücretsiz projesi de 7 gün işlem olmazsa duraklar.
+
 ## Canlıya almadan önce
 
 - Sohbette paylaşılan Apify token, Gemini key ve Supabase şifresini yenile.
 - Gemini ücretsiz katmanında gönderilen veri Google tarafından kullanılabilir; müşteri
   verisiyle çalışmadan önce ücretli katman ya da başka sağlayıcı düşün.
-- Auth, çok kullanıcı ve faturalama yok (Faz 3).
+- Kayıt, kullanıcı başına veri ayrımı ve faturalama yok (Faz 3). Şu an tek admin + salt okunur demo var.
