@@ -211,14 +211,24 @@ def _pending_migrations(conn) -> list[str]:
     return pending
 
 
+def _database_url() -> str:
+    # Panele yapıştırırken başta/sonda kalan boşluk, satır sonu ya da tırnak adresi bozmasın
+    url = (os.environ.get("DATABASE_URL") or "").strip().strip("\"'").strip()
+    # Sürücüyü açıkça seç: SQLAlchemy 2.1'de düz "postgresql://" psycopg (v3) arıyor,
+    # kurulu olan ise psycopg2. Supabase'in verdiği adres düz "postgresql://" ile gelir.
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
+    return url
+
+
 def get_engine():
     global _engine
     if _engine is not None:
         return _engine
     with _engine_lock:
         if _engine is None:
-            # Panele yapıştırırken başta/sonda kalan boşluk, satır sonu ya da tırnak adresi bozmasın
-            url = (os.environ.get("DATABASE_URL") or "").strip().strip("\"'").strip()
+            url = _database_url()
             if not url:
                 raise RuntimeError("DATABASE_URL ayarlanmamış (.env dosyasını kontrol et).")
             if url.startswith("sqlite"):
