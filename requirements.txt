@@ -1,9 +1,11 @@
-fastapi
-uvicorn[standard]
-apify-client
-google-genai
-pydantic
-sqlalchemy
-psycopg2-binary
-python-dotenv
-PyJWT
+# Sürümler yerelde test edilenlere sabit: imaj her kurulumda aynı paketleri alsın.
+# (Sabitlenmemişken Render SQLAlchemy 2.1'i çekti, varsayılan Postgres sürücüsü değişti.)
+fastapi==0.142.2
+uvicorn[standard]==0.53.0
+apify-client==3.2.0
+google-genai==2.25.0
+pydantic==2.13.5
+sqlalchemy==2.0.54
+psycopg2-binary==2.9.13
+python-dotenv==1.2.3
+PyJWT==2.15.1
