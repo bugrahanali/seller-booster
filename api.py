@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
@@ -14,9 +15,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -27,6 +28,9 @@ import db
 import stats
 import topics as topics_mod
 from marketplaces import ordered_marketplaces
+
+# uvicorn'un kendi log kanalı: Render loglarında görünür
+logger = logging.getLogger("uvicorn.error")
 
 # Giriş gerektirmeyen API yolları. Geri kalan her /api isteği oturum ister.
 PUBLIC_PATHS = {"/api/auth/login", "/api/auth/demo", "/api/auth/logout", "/api/health"}
@@ -402,9 +406,18 @@ class LoginRequest(BaseModel):
 
 
 @app.get("/api/health")
-def health():
-    """Barındırma servisinin "sunucu ayakta mı" kontrolü. Veritabanına dokunmaz."""
-    return {"ok": True}
+def health(db_check: bool = Query(False, alias="db")):
+    """Barındırma servisinin "sunucu ayakta mı" kontrolü. Varsayılan hali veritabanına dokunmaz.
+    `?db=1` ile veritabanı bağlantısını da dener; hata olursa sadece hatanın türünü döner
+    (ayrıntı, adres ya da şifre değil), ayrıntı sunucu loguna yazılır."""
+    if not db_check:
+        return {"ok": True}
+    try:
+        db.ping()
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Veritabanı kontrolü başarısız")
+        return JSONResponse(status_code=503, content={"ok": False, "db": type(e).__name__})
+    return {"ok": True, "db": "ok"}
 
 
 @app.post("/api/auth/login")

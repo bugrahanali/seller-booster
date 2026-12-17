@@ -91,7 +91,9 @@ cd frontend && npm install
 ```
 
 `.env`: `APIFY_API_TOKEN`, `GEMINI_API_KEY` (Google AI Studio, ücretsiz),
-`DATABASE_URL` (Supabase "Session pooler" bağlantısı; direct connection IPv6 ister).
+`DATABASE_URL` (Supabase pooler bağlantısı, port 6543 "Transaction pooler" ya da 5432 "Session pooler";
+direct connection IPv6 ister). Duraklatılan proje geri getirildikten sonra 5432 bir süre "tenant/user not found"
+verebilir, 6543 hemen çalışır.
 
 ## Çalıştırma
 
@@ -113,7 +115,8 @@ Tek servis: `Dockerfile` önce ön yüzü derler, sonra FastAPI hem `/api` uç n
 React dosyalarını verir. `render.yaml` Blueprint'i servisi ücretsiz planda tanımlar.
 
 1. Render → New → Blueprint → bu GitHub deposu.
-2. Sorulan gizli değerleri gir: `DATABASE_URL` (Supabase Session pooler), `APIFY_API_TOKEN`, `GEMINI_API_KEY`.
+2. Sorulan gizli değerleri gir: `DATABASE_URL` (Supabase Transaction pooler, port 6543), `APIFY_API_TOKEN`, `GEMINI_API_KEY`.
+   Kurulumdan sonra `https://<servis>.onrender.com/api/health?db=1` veritabanı bağlantısını kontrol eder.
    `JWT_SECRET` Render tarafından üretilir.
 3. Yerelden admin oluştur: `venv/Scripts/python scripts/create_admin.py <kullanıcı_adı>`.
 

@@ -217,7 +217,8 @@ def get_engine():
         return _engine
     with _engine_lock:
         if _engine is None:
-            url = os.environ.get("DATABASE_URL")
+            # Panele yapıştırırken başta/sonda kalan boşluk, satır sonu ya da tırnak adresi bozmasın
+            url = (os.environ.get("DATABASE_URL") or "").strip().strip("\"'").strip()
             if not url:
                 raise RuntimeError("DATABASE_URL ayarlanmamış (.env dosyasını kontrol et).")
             if url.startswith("sqlite"):
@@ -234,6 +235,12 @@ def get_engine():
                         conn.execute(text(stmt))
             _engine = engine
     return _engine
+
+
+def ping() -> None:
+    """Veritabanına bağlanıp SELECT 1 atar; bağlanamazsa hatayı olduğu gibi fırlatır."""
+    with get_engine().connect() as conn:
+        conn.execute(text("SELECT 1"))
 
 
 def _marketplace(url: str) -> str | None:
